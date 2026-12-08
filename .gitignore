@@ -1,0 +1,8 @@
+node_modules/
+source/node_modules/
+source/public/originals/
+gas/
+.key
+.secret
+.clasprc.json
+*.pdf

@@ -1,0 +1,12 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {build} from 'esbuild';
+const root=path.resolve('..');
+await fs.mkdir(path.join(root,'vendor'),{recursive:true});
+await fs.copyFile('client/style.css',path.join(root,'style.css'));
+await fs.copyFile('client/index.html',path.join(root,'index.html'));
+await fs.cp('public/fonts',path.join(root,'fonts'),{recursive:true});
+for(const f of ['mupdf.js','mupdf-wasm.js','mupdf-wasm.wasm'])await fs.copyFile('node_modules/mupdf/dist/'+f,path.join(root,'vendor',f));
+await build({entryPoints:['client/app.js'],outfile:path.join(root,'app.js'),bundle:true,format:'esm',target:'es2022',minify:true,plugins:[{name:'mupdf-local',setup(b){b.onResolve({filter:/^mupdf$/},()=>({path:'./vendor/mupdf.js',external:true}));}}]});
+await fs.writeFile(path.join(root,'.nojekyll'),'');
+console.log('Built editor.');
