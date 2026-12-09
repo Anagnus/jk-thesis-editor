@@ -6,3 +6,4 @@ gas/
 .secret
 .clasprc.json
 *.pdf
+source/client/cloud-open.bundle.js

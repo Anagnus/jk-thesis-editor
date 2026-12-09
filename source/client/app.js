@@ -72,5 +72,6 @@ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.return
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&dirty)save();});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!selection)draw()},250)});
 await Promise.all(['LM','LMB','LMI','LMS','LMSB'].map(f=>document.fonts.load(`12px ${f}`)));
-try{await boot();}catch(e){$('loading').hidden=true;notice(e.message);status('Private link required');}
-if($('status').textContent!=='Private link required'){const requested=new URLSearchParams(location.search).get('document');if([...$('document').options].some(o=>o.value===requested))$('document').value=requested;loadDocument($('document').value);}
+let opened=false;
+try{await boot();opened=true;}catch(e){$('loading').hidden=true;const gate=document.getElementById('gate');if(gate&&e.message==='Enter the 12-digit code.'){gate.hidden=false;gate.style.display='flex';}notice(e.message);status('Could not open');}
+if(opened){const requested=new URLSearchParams(location.search).get('document');if([...$('document').options].some(o=>o.value===requested))$('document').value=requested;loadDocument($('document').value);}
