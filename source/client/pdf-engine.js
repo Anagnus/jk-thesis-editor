@@ -3,14 +3,31 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 export const fontFile={LM:'regular.ttf',LMB:'bold.ttf',LMI:'italic.ttf',LMS:'sans.ttf',LMSB:'sans-bold.ttf',fallback:'fallback.ttf'};
 export function open(bytes){return mupdf.Document.openDocument(bytes,'application/pdf');}
+function sameRow(row,line){
+ const cy=line.bbox.y+Math.min(line.bbox.h,line.font.size)/2;
+ if(Math.abs(row.cy-cy)>Math.max(3,line.font.size*0.45))return false;
+ if(row.fontName!==line.font.name||Math.abs(row.size-line.font.size)>0.6)return false;
+ const gap=Math.min(...row.parts.map(p=>{
+  const left=line.bbox.x,right=line.bbox.x+line.bbox.w,pl=p.bbox.x,pr=p.bbox.x+p.bbox.w;
+  if(left>=pr)return left-pr;if(pl>=right)return pl-right;return 0;
+ }));
+ return gap<24;
+}
 export function groups(doc,pageIndex){
  const page=doc.loadPage(pageIndex), st=page.toStructuredText('preserve-whitespace'), data=JSON.parse(st.asJSON()),out=[];
- for(const block of data.blocks){if(block.type!=='text')continue;let current=[];const maxW=Math.max(...block.lines.map(l=>l.bbox.w));
-  const flush=()=>{if(!current.length)return;const first=current[0];const x=Math.min(...current.map(l=>l.bbox.x)),y=Math.min(...current.map(l=>l.bbox.y)),right=Math.max(...current.map(l=>l.bbox.x+l.bbox.w)),bottom=Math.max(...current.map(l=>l.bbox.y+l.bbox.h));
-   let text='';for(let i=0;i<current.length;i++){const t=current[i].text;if(i&&text.endsWith('-')&&/^\p{Ll}/u.test(t))text=text.slice(0,-1)+t;else text+=(i?' ':'')+t;}
-   const n=first.font.name;const font=/Sans|Vafle/i.test(n)?(/Bold/i.test(n)?'LMSB':'LMS'):(/Bold/i.test(n)?'LMB':/Italic|Slant/i.test(n)?'LMI':'LM');
-   out.push({id:`p${pageIndex}-g${out.length}`,page:pageIndex,text,rect:[x,y,Math.min(570,right+2),bottom+2],erase:current.map(l=>[Math.max(0,l.bbox.x-.4),Math.max(0,l.bbox.y-.4),l.bbox.x+l.bbox.w+.4,l.bbox.y+l.bbox.h+.4]),size:first.font.size,font,lineHeight:current.length>1?Math.max(first.font.size*1.15,(current[1].y-first.y)):first.font.size*1.35});current=[];};
-  for(const l of block.lines){const prev=current.at(-1);if(prev&&(Math.abs(l.y-prev.y)<2||l.y-prev.y>prev.font.size*2||l.font.name!==prev.font.name||l.bbox.x>Math.min(...current.map(q=>q.bbox.x))+8||prev.bbox.w<maxW*.82))flush();current.push(l);}flush();
+ for(const block of data.blocks){if(block.type!=='text')continue;const rows=[];
+  for(const line of block.lines){const raw=(line.text||'').replace(/\s+/g,' ').trim();if(!raw)continue;let row=rows.find(r=>sameRow(r,line));
+   if(!row){row={cy:line.bbox.y+Math.min(line.bbox.h,line.font.size)/2,fontName:line.font.name,size:line.font.size,parts:[]};rows.push(row);}
+   row.parts.push(line);row.cy=row.parts.reduce((s,p)=>s+p.bbox.y+Math.min(p.bbox.h,p.font.size)/2,0)/row.parts.length;}
+  for(const row of rows){row.parts.sort((a,b)=>a.bbox.x-b.bbox.x);let text='';
+   for(const part of row.parts){const t=part.text.replace(/\s+/g,' ').trim();if(!t)continue;if(text.endsWith('-')&&/^\p{Ll}/u.test(t))text=text.slice(0,-1)+t;else text+=(text?' ':'')+t;}
+   if(!text)continue;const x=Math.min(...row.parts.map(p=>p.bbox.x)),right=Math.max(...row.parts.map(p=>p.bbox.x+p.bbox.w)),glyphTop=Math.min(...row.parts.map(p=>p.bbox.y));
+   const padTop=row.size*0.5, textH=row.size*1.28;
+   const n=row.fontName;const font=/Sans|Vafle/i.test(n)?(/Bold/i.test(n)?'LMSB':'LMS'):(/Bold/i.test(n)?'LMB':/Italic|Slant/i.test(n)?'LMI':'LM');
+   const rect=[Math.max(0,x-1),glyphTop,Math.min(575,right+2),glyphTop+textH];
+   const erase=[rect[0],Math.max(0,glyphTop-padTop),rect[2],glyphTop+textH];
+   out.push({id:`p${pageIndex}-g${out.length}`,page:pageIndex,text,rect,erase:[erase],size:row.size,font,lineHeight:textH});
+  }
  }st.destroy();page.destroy();return out;
 }
 export function render(doc,index,scale){const page=doc.loadPage(index);const pix=page.toPixmap(mupdf.Matrix.scale(scale,scale),mupdf.ColorSpace.DeviceRGB,true);const result={width:pix.getWidth(),height:pix.getHeight(),pixels:new Uint8ClampedArray(pix.getPixels())};pix.destroy();page.destroy();return result;}

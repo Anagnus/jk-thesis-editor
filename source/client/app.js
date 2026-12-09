@@ -23,7 +23,7 @@ async function loadDocument(next){
  try{
   const [file,data]=await Promise.all([loadOriginal(id),loadEdits(id)]);
   edits=data.edits||[];etag=data.etag;original=file;if(doc)doc.destroy();doc=open(original);$('total').textContent='/ '+doc.countPages();$('pageNumber').max=doc.countPages();$('original').href=URL.createObjectURL(new Blob([original],{type:'application/pdf'}));$('original').download=id+'_original.pdf';$('download').disabled=false;
-  status(data.updatedAt?'Saved to cloud':'Original · ready to edit');history.replaceState(null,'','?document='+id+location.hash);await draw();if(data.pending)pending();
+  status(edits.length?'Saved to cloud':'Original · ready to edit');history.replaceState(null,'','?document='+id+location.hash);await draw();if(data.pending)pending();
  }catch(e){notice(e.message);status('Could not open');}finally{$('loading').hidden=true;}
 }
 async function draw(){
@@ -54,7 +54,14 @@ $('apply').onclick=()=>{finish();save()};$('cancel').onclick=()=>{if(!selection)
 $('undo').onclick=()=>{finish();if(undoStack.length){edits=undoStack.pop();paint();pending();}$('undo').disabled=!undoStack.length;};
 function setMode(m){finish();mode=m;$('editMode').classList.toggle('active',m==='edit');$('addText').classList.toggle('active',m==='add');notice(m==='add'?'Tap a place on the page to add text.':'');}
 $('editMode').onclick=()=>setMode('edit');$('addText').onclick=()=>setMode('add');
-$('textLayer').onclick=ev=>{if(mode!=='add'||!doc)return;const r=$('paper').getBoundingClientRect();const x=Math.max(0,(ev.clientX-r.left)/scale),y=Math.max(0,(ev.clientY-r.top)/scale);setMode('edit');begin({id:'new-'+crypto.randomUUID(),page,text:'',rect:[x,y,Math.min(570,x+230),y+35],erase:[],size:12,font:'LM',lineHeight:17.4});};
+$('textLayer').onclick=ev=>{
+ if(!doc)return;
+ if(mode==='add'){const r=$('paper').getBoundingClientRect();const x=Math.max(0,(ev.clientX-r.left)/scale),y=Math.max(0,(ev.clientY-r.top)/scale);setMode('edit');begin({id:'new-'+crypto.randomUUID(),page,text:'',rect:[x,y,Math.min(570,x+230),y+35],erase:[],size:12,font:'LM',lineHeight:17.4});return;}
+ if(ev.target.closest('.textHit')||selection)return;
+ let best=null,bestD=36;
+ for(const hit of $('textLayer').querySelectorAll('.textHit')){const b=hit.getBoundingClientRect();const cx=Math.min(Math.max(ev.clientX,b.left),b.right),cy=Math.min(Math.max(ev.clientY,b.top),b.bottom);const d=Math.hypot(ev.clientX-cx,ev.clientY-cy);if(d<bestD){best=hit;bestD=d;}}
+ if(best)best.click();
+};
 async function go(n){finish();page=Math.max(0,Math.min(doc.countPages()-1,n));await draw();$('viewport').scrollTop=0;}
 $('prev').onclick=()=>go(page-1);$('next').onclick=()=>go(page+1);$('pageNumber').onchange=()=>go(Number($('pageNumber').value)-1);
 $('zoomIn').onclick=()=>{finish();manualScale=Math.min(3,scale+.25);draw()};$('zoomOut').onclick=()=>{finish();manualScale=Math.max(.35,scale-.25);draw()};$('fit').onclick=()=>{finish();manualScale=null;draw()};
