@@ -10,16 +10,8 @@
 <footer><div class="pager"><button id="prev" aria-label="Previous page">Previous</button><label>Page <input id="pageNumber" type="number" min="1" value="1"> <span id="total"></span></label><button id="next" aria-label="Next page">Next</button></div><div class="zoom"><button id="zoomOut" aria-label="Zoom out">−</button><button id="fit">Fit page</button><button id="zoomIn" aria-label="Zoom in">+</button></div><details><summary>About editing</summary><p>Edits change text in place on the PDF. Longer text wraps inside the selected area; pages, references and contents are not automatically repaginated. Use Undo to restore your last change. Originals stay available. Cloud changes are separate from the laptop’s LaTeX files.</p><p>MuPDF (AGPL), pdf-lib (MIT)</p></details></footer>
 <script>
 (function(){
- var key='thesis-link-key',hash=(location.hash||'').match(/(?:^#|[&#])k=([A-Za-z0-9_-]+)/);
- var token=(hash&&hash[1])||new URLSearchParams(location.search).get('k')||'';
- if(!token){try{token=localStorage.getItem(key)||'';}catch(e){}}
- if(!/^[A-Za-z0-9_-]{20,128}$/.test(token))return;
- try{localStorage.setItem(key,token);}catch(e){}
- if(!hash){
-  var params=new URLSearchParams(location.search);params.delete('k');
-  var qs=params.toString();
-  history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+'#k='+token);
- }
+ var q=new URLSearchParams(location.search).get('k')||'';
+ if(/^[A-Za-z0-9_-]{20,128}$/.test(q))window.__thesisKey=q;
 })();
 </script>
-<script type="module" src="app.js?v=6"></script></body></html>
+<script type="module" src="app.js?v=7"></script></body></html>

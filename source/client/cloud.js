@@ -1,43 +1,101 @@
 import {gcm} from '@noble/ciphers/aes.js';
-let vault,rawKey;
+let vault,rawKey,subtleKey;
 const enc=new TextEncoder(),dec=new TextDecoder();
+const STORE='thesis-link-key';
 function fail(message,status){const e=new Error(message);e.status=status;throw e;}
-function keyToken(){
- const hash=(location.hash||'').match(/(?:^#|[&#])k=([A-Za-z0-9_-]+)/);
- const query=new URLSearchParams(location.search).get('k')||'';
- let stored='';
- try{stored=localStorage.getItem('thesis-link-key')||'';}catch{}
- const token=(hash&&hash[1])||query||stored;
- if(!/^[A-Za-z0-9_-]{20,128}$/.test(token))fail('The phone opened this page without its key. Use the private link again.');
- try{localStorage.setItem('thesis-link-key',token);}catch{}
- if(!hash){
-  const params=new URLSearchParams(location.search);
-  params.delete('k');
-  const qs=params.toString();
-  history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+'#k='+token);
- }
- return token;
+function tagFail(){const e=new Error('tag');e.tag=true;throw e;}
+function remember(token){
+ try{localStorage.setItem(STORE,token);}catch{}
+ try{sessionStorage.setItem(STORE,token);}catch{}
+ try{window.__thesisKey=token;}catch{}
 }
-function keyFromHash(){
- const b64=keyToken().replace(/-/g,'+').replace(/_/g,'/');
- const pad=b64.length%4===0?'':'='.repeat(4-b64.length%4);
- const bin=atob(b64+pad);const raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);
- if(raw.length!==32)fail('This private link is incomplete.');
- return raw;
+function addToken(list,token){
+ if(token&&/^[A-Za-z0-9_-]{20,128}$/.test(token)&&!list.includes(token))list.push(token);
+}
+function keyCandidates(){
+ const list=[];
+ addToken(list,new URLSearchParams(location.search).get('k')||'');
+ try{addToken(list,window.__thesisKey||'');}catch{}
+ try{addToken(list,sessionStorage.getItem(STORE)||'');}catch{}
+ try{addToken(list,localStorage.getItem(STORE)||'');}catch{}
+ const hash=(location.hash||'').match(/(?:^#|[&#])k=([A-Za-z0-9_-]+)/);
+ if(hash)addToken(list,hash[1]);
+ return list;
+}
+function decodeToken(token){
+ try{
+  if(/^[0-9a-fA-F]{64}$/.test(token)){
+   const raw=new Uint8Array(32);
+   for(let i=0;i<32;i++)raw[i]=parseInt(token.slice(i*2,i*2+2),16);
+   return raw;
+  }
+  const b64=token.replace(/-/g,'+').replace(/_/g,'/');
+  const pad=b64.length%4===0?'':'='.repeat(4-b64.length%4);
+  const bin=atob(b64+pad);
+  if(bin.length!==32)return null;
+  const raw=new Uint8Array(32);
+  for(let i=0;i<32;i++)raw[i]=bin.charCodeAt(i)&255;
+  return raw;
+ }catch{return null;}
+}
+async function subtleDecrypt(key,iv,data){
+ const subtle=globalThis.crypto&&crypto.subtle;
+ if(!subtle)tagFail();
+ if(!subtleKey||subtleKey.raw!==key){
+  subtleKey={raw:key,key:await subtle.importKey('raw',key.slice(),{name:'AES-GCM'},false,['decrypt'])};
+ }
+ const buf=await subtle.decrypt({name:'AES-GCM',iv:iv.slice()},subtleKey.key,data.slice());
+ return new Uint8Array(buf);
+}
+async function decryptOne(iv,body){
+ const nonce=iv.slice(),data=body.slice();
+ try{return gcm(rawKey,nonce).decrypt(data);}
+ catch{
+  try{return await subtleDecrypt(rawKey,nonce,data);}
+  catch{tagFail();}
+ }
+}
+async function decryptChunked(bytes){
+ const parts=[];
+ let o=5;
+ while(o<bytes.length){
+  if(o+16>bytes.length)fail('A saved file is incomplete.');
+  const iv=bytes.subarray(o,o+12);o+=12;
+  const len=new DataView(bytes.buffer,bytes.byteOffset+o,4).getUint32(0);o+=4;
+  if(len<16||o+len>bytes.length)fail('A saved file is incomplete.');
+  const body=bytes.subarray(o,o+len);o+=len;
+  parts.push(await decryptOne(iv,body));
+  await new Promise(r=>setTimeout(r,0));
+ }
+ let n=0;for(const p of parts)n+=p.length;
+ const out=new Uint8Array(n);let w=0;
+ for(const p of parts){out.set(p,w);w+=p.length;}
+ return out;
 }
 async function decryptBytes(buf){
  const bytes=buf instanceof ArrayBuffer?new Uint8Array(buf):buf;
- if(bytes.length<12+16)fail('A saved file is incomplete.');
- await new Promise(r=>setTimeout(r,0));
- try{return gcm(rawKey,bytes.subarray(0,12)).decrypt(bytes.subarray(12));}
- catch{fail('This private link does not open these files.');}
+ if(bytes.length>=5&&bytes[0]===0x54&&bytes[1]===0x45&&bytes[2]===0x4e&&bytes[3]===0x43&&bytes[4]===1)return decryptChunked(bytes);
+ if(bytes.length<28)fail('A saved file is incomplete.');
+ return decryptOne(bytes.subarray(0,12),bytes.subarray(12));
 }
 async function boot(){
- rawKey=keyFromHash();
- const res=await fetch('vault.enc',{cache:'no-store'});
+ const res=await fetch('vault.enc?v=7',{cache:'no-store'});
  if(!res.ok)fail('The editor safe could not be opened.');
- vault=JSON.parse(dec.decode(await decryptBytes(await res.arrayBuffer())));
- if(!vault.scriptUrl||!vault.secret)fail('Cloud saving is not set up yet.');
+ const bytes=new Uint8Array(await res.arrayBuffer());
+ const tokens=keyCandidates();
+ if(!tokens.length)fail('The phone opened this page without its key. Use the private link again.');
+ for(const token of tokens){
+  const key=decodeToken(token);
+  if(!key)continue;
+  rawKey=key;subtleKey=null;
+  try{
+   vault=JSON.parse(dec.decode(await decryptBytes(bytes)));
+   if(!vault.scriptUrl||!vault.secret)fail('Cloud saving is not set up yet.');
+   remember(token);
+   return;
+  }catch(e){if(!e.tag)throw e;}
+ }
+ fail('This private link does not open these files.');
 }
 function backupKey(id){return 'thesis-edits:'+id;}
 function readBackup(id){try{return JSON.parse(localStorage.getItem(backupKey(id))||'null');}catch{return null;}}
@@ -66,7 +124,7 @@ function bytesToB64(bytes){
  return btoa(s);
 }
 export async function loadOriginal(id){
- const res=await fetch('docs/'+id+'.enc');
+ const res=await fetch('docs/'+id+'.enc?v=7',{cache:'no-store'});
  if(!res.ok)fail('The original PDF could not be loaded.');
  return decryptBytes(await res.arrayBuffer());
 }

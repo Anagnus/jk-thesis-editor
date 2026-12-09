@@ -23,7 +23,7 @@ async function loadDocument(next){
  try{
   const [file,data]=await Promise.all([loadOriginal(id),loadEdits(id)]);
   edits=data.edits||[];etag=data.etag;original=file;if(doc)doc.destroy();doc=open(original);$('total').textContent='/ '+doc.countPages();$('pageNumber').max=doc.countPages();$('original').href=URL.createObjectURL(new Blob([original],{type:'application/pdf'}));$('original').download=id+'_original.pdf';$('download').disabled=false;
-  status(edits.length?'Saved to cloud':'Original · ready to edit');history.replaceState(null,'','?document='+id+location.hash);await draw();if(data.pending)pending();
+  status(edits.length?'Saved to cloud':'Original · ready to edit');const keep=new URLSearchParams(location.search);keep.set('document',id);history.replaceState(null,'',location.pathname+'?'+keep.toString()+location.hash);await draw();if(data.pending)pending();
  }catch(e){notice(e.message);status('Could not open');}finally{$('loading').hidden=true;}
 }
 async function draw(){
