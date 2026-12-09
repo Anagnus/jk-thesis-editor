@@ -39,34 +39,95 @@ async function boot(){
  if(!codeValue)fail('Enter the 12-digit code.');
  if(!SCRIPT_URL.startsWith('https://script.google.com/macros/s/'))fail('Cloud saving is not set up yet.');
 }
-export async function loadOriginal(id){
+const PDF_REV='1';
+function idb(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('thesis-pdf-v1',1);
+  req.onupgradeneeded=()=>{req.result.createObjectStore('files');};
+  req.onsuccess=()=>resolve(req.result);
+  req.onerror=()=>reject(req.error);
+ });
+}
+function idbGet(key){
+ return idb().then(db=>new Promise((resolve,reject)=>{
+  const r=db.transaction('files','readonly').objectStore('files').get(key);
+  r.onsuccess=()=>resolve(r.result||null);
+  r.onerror=()=>reject(r.error);
+ })).catch(()=>null);
+}
+function idbSet(key,value){
+ return idb().then(db=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('files','readwrite');
+  tx.objectStore('files').put(value,key);
+  tx.oncomplete=()=>resolve();
+  tx.onerror=()=>reject(tx.error);
+ })).catch(()=>{});
+}
+function idbDel(key){
+ return idb().then(db=>new Promise((resolve,reject)=>{
+  const tx=db.transaction('files','readwrite');
+  tx.objectStore('files').delete(key);
+  tx.oncomplete=()=>resolve();
+  tx.onerror=()=>reject(tx.error);
+ })).catch(()=>{});
+}
+function concatBytes(parts){
+ let n=0;for(const p of parts)n+=p.length;
+ const out=new Uint8Array(n);let w=0;
+ for(const p of parts){out.set(p,w);w+=p.length;}
+ return out;
+}
+function isPdf(bytes){return bytes&&bytes.length>4&&bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46;}
+async function downloadOriginal(id,resume){
  const status=document.getElementById('status');
- const first=await jsonp({op:'pdf',id,i:'0'});
- if(first.error)fail(first.error==='denied'?'That code was refused.':'The PDF could not be downloaded.');
- const parts=Number(first.parts)||0;
- if(!parts||!first.b64)fail('The PDF could not be downloaded.');
- const chunks=new Array(parts);
- chunks[0]=b64ToBytes(first.b64);
- let done=1;
- if(status)status.textContent='Opening the PDF… '+done+'/'+parts;
- const pending=[];
- for(let i=1;i<parts;i++)pending.push(i);
- async function worker(){
-  while(pending.length){
-   const i=pending.shift();
-   const data=await jsonp({op:'pdf',id,i:String(i)});
-   if(data.error||!data.b64)fail('The PDF could not be downloaded.');
-   chunks[i]=b64ToBytes(data.b64);
-   done++;
-   if(status)status.textContent='Opening the PDF… '+done+'/'+parts;
+ const fullKey='full:'+PDF_REV+':'+id;
+ const partKey='part:'+PDF_REV+':'+id;
+ const saved=await idbGet(fullKey);
+ if(isPdf(saved)){if(status)status.textContent='Opening the saved PDF…';return saved;}
+ const url=new URL('originals/'+id+'.pdf?v='+PDF_REV,import.meta.url);
+ let have=new Uint8Array(0);
+ if(resume){
+  const partial=await idbGet(partKey);
+  if(partial&&partial.bytes)have=partial.bytes;
+ }
+ const headers={};
+ if(have.length)headers.Range='bytes='+have.length+'-';
+ if(status)status.textContent=have.length&&resume?'Opening the PDF… '+Math.floor(have.length/1024)+' KB saved':'Opening the PDF…';
+ let res;
+ try{res=await fetch(url,{headers});}catch{fail('The PDF could not be downloaded.');}
+ if(res.status===416&&isPdf(have)){await idbSet(fullKey,have);await idbDel(partKey);return have;}
+ if(!res.ok&&res.status!==206)fail('The PDF could not be downloaded.');
+ if(res.status===200)have=new Uint8Array(0);
+ const range=res.headers.get('content-range')||'';
+ const rangeTotal=/\/(\d+)\s*$/.exec(range);
+ let total=rangeTotal?Number(rangeTotal[1]):have.length+(Number(res.headers.get('content-length'))||0);
+ const reader=res.body&&res.body.getReader?res.body.getReader():null;
+ if(!reader)fail('The PDF could not be downloaded.');
+ const chunks=[have];
+ let got=have.length,sinceSave=0;
+ while(true){
+  const step=await reader.read();
+  if(step.done)break;
+  chunks.push(step.value);got+=step.value.length;sinceSave+=step.value.length;
+  if(status&&total)status.textContent='Opening the PDF… '+Math.min(100,Math.floor(got*100/total))+'%';
+  if(sinceSave>=1024*1024){
+   have=concatBytes(chunks);chunks.length=0;chunks.push(have);sinceSave=0;
+   await idbSet(partKey,{bytes:have,total});
   }
  }
- await Promise.all([worker(),worker(),worker()]);
- let n=0;for(const c of chunks)n+=c.length;
- const out=new Uint8Array(n);let w=0;
- for(const c of chunks){out.set(c,w);w+=c.length;}
- if(out[0]!==0x25||out[1]!==0x50||out[2]!==0x44||out[3]!==0x46)fail('The downloaded file is not a PDF.');
+ const out=concatBytes(chunks);
+ if(!isPdf(out))fail('The downloaded file is not a PDF.');
+ await idbSet(fullKey,out);
+ await idbDel(partKey);
  return out;
+}
+export async function loadOriginal(id){
+ try{return await downloadOriginal(id,true);}
+ catch(e){
+  await idbDel('part:'+PDF_REV+':'+id);
+  if(e&&e.message==='The downloaded file is not a PDF.')return downloadOriginal(id,false);
+  throw e;
+ }
 }
 export async function loadEdits(id){
  const data=await jsonp({op:'load',id});

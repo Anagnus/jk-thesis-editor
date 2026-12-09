@@ -28,9 +28,11 @@ function mupdfPlugin(){return {name:'mupdf-local',setup(b){b.onResolve({filter:/
 await fs.mkdir(path.join(root,'vendor'),{recursive:true});
 await fs.copyFile('client/style.css',path.join(root,'style.css'));
 await fs.copyFile('client/index.html',path.join(root,'index.html'));
-await fs.writeFile(path.join(root,'index.html'),'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Thesis · PDF editor</title><script>location.replace("open/");</script></head><body><p><a href="open/">Open the thesis editor</a></p></body></html>\n');
+await fs.writeFile(path.join(root,'index.html'),'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>Thesis · PDF editor</title><script>location.replace("go/");</script></head><body><p><a href="go/">Open the thesis editor</a></p></body></html>\n');
 await fs.mkdir(path.join(root,'open'),{recursive:true});
 await fs.copyFile('client/open.html',path.join(root,'open/index.html'));
+await fs.mkdir(path.join(root,'go'),{recursive:true});
+await fs.copyFile('client/open.html',path.join(root,'go/index.html'));
 await fs.cp('public/fonts',path.join(root,'fonts'),{recursive:true});
 for(const f of ['mupdf.js','mupdf-wasm.js','mupdf-wasm.wasm'])await fs.copyFile('node_modules/mupdf/dist/'+f,path.join(root,'vendor',f));
 await build({entryPoints:['client/app.js'],outfile:path.join(root,'app.js'),bundle:true,format:'esm',target:'es2022',minify:true,plugins:[mupdfPlugin()]});

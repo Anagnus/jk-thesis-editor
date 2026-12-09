@@ -5,7 +5,7 @@ const cache=new Map(),fontCache=new Map();
 const status=t=>{$('status').textContent=t;};
 function notice(t){$('notice').hidden=!t;$('notice').textContent=t;}
 const clone=x=>JSON.parse(JSON.stringify(x));
-async function loadFont(name){if(!fontCache.has(name))fontCache.set(name,fetch('fonts/'+name).then(r=>{if(!r.ok)throw Error('Could not load a font');return r.arrayBuffer()}));return fontCache.get(name);}
+async function loadFont(name){if(!fontCache.has(name))fontCache.set(name,fetch(new URL('fonts/'+name,import.meta.url)).then(r=>{if(!r.ok)throw Error('Could not load a font');return r.arrayBuffer()}));return fontCache.get(name);}
 const measureCanvas=document.createElement('canvas'),mc=measureCanvas.getContext('2d');
 function layout(e){mc.font=`${e.size}px ${e.font||'LM'}`;return wrapText(e.text,e.rect[2]-e.rect[0],e.size,t=>mc.measureText(t).width);}
 function snapshot(){undoStack.push(clone(edits));if(undoStack.length>60)undoStack.shift();$('undo').disabled=false;}
@@ -17,14 +17,31 @@ async function save(){
   etag=r.etag;dirty=JSON.stringify(edits)!==sent;status(dirty?'Saving to cloud…':'Saved to cloud');notice('');return true;
  }catch(e){if(e.status===409)conflict=true;status('Not saved');notice(e.message+' Your changes remain on this screen. Download the PDF before reloading.');return false;}finally{saving=false;if(dirty&&!conflict){clearTimeout(saveTimer);saveTimer=setTimeout(save,6000);}}
 }
+function showFile(file,data){
+ edits=data?data.edits||[]:[];if(data)etag=data.etag;original=file;if(doc)doc.destroy();doc=open(original);
+ $('total').textContent='/ '+doc.countPages();$('pageNumber').max=doc.countPages();$('original').href=URL.createObjectURL(new Blob([original],{type:'application/pdf'}));$('original').download=id+'_original.pdf';$('download').disabled=false;
+ status(edits.length?'Saved to cloud':'Original · ready to edit');const keep=new URLSearchParams(location.search);keep.set('document',id);history.replaceState(null,'',location.pathname+'?'+keep.toString()+location.hash);
+}
 async function loadDocument(next){
  if(doc){finish();if(dirty&&!(await save())){$('document').value=id;return;}}
  id=next;page=0;selection=null;undoStack=[];cache.clear();conflict=false;dirty=false;$('undo').disabled=true;$('loading').hidden=false;$('paper').style.display='none';$('download').disabled=true;notice('');status('Loading cloud document…');
+ const requested=id;
  try{
-  const [file,data]=await Promise.all([loadOriginal(id),loadEdits(id)]);
-  edits=data.edits||[];etag=data.etag;original=file;if(doc)doc.destroy();doc=open(original);$('total').textContent='/ '+doc.countPages();$('pageNumber').max=doc.countPages();$('original').href=URL.createObjectURL(new Blob([original],{type:'application/pdf'}));$('original').download=id+'_original.pdf';$('download').disabled=false;
-  status(edits.length?'Saved to cloud':'Original · ready to edit');const keep=new URLSearchParams(location.search);keep.set('document',id);history.replaceState(null,'',location.pathname+'?'+keep.toString()+location.hash);await draw();if(data.pending)pending();
- }catch(e){notice(e.message);status('Could not open');}finally{$('loading').hidden=true;}
+  const editsPromise=loadEdits(requested).then(d=>({ok:d})).catch(e=>({error:e}));
+  const file=await loadOriginal(requested);
+  if(id!==requested)return;
+  let early=null;editsPromise.then(v=>{early=v;});
+  await Promise.resolve();
+  const data=early&&early.ok?early.ok:null;
+  showFile(file,data);$('loading').hidden=true;await draw();if(data&&data.pending)pending();
+  if(!data){
+   const late=await editsPromise;
+   if(id!==requested||dirty)return;
+   if(late.error){notice(late.error.message);return;}
+   if(!(late.ok.edits||[]).length){etag=late.ok.etag;if(late.ok.pending)pending();return;}
+   cache.clear();showFile(file,late.ok);await draw();if(late.ok.pending)pending();
+  }
+ }catch(e){if(id===requested){notice(e.message);status('Could not open');}}finally{if(id===requested)$('loading').hidden=true;}
 }
 async function draw(){
  if(!doc)return;const generation=++renderGeneration;const p=doc.loadPage(page),bounds=p.getBounds();p.destroy();scale=manualScale||Math.min(1.45,Math.max(.35,($('viewport').clientWidth-30)/bounds[2]));
