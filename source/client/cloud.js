@@ -1,4 +1,5 @@
-let vault,key;
+import {gcm} from '@noble/ciphers/aes.js';
+let vault,rawKey;
 const enc=new TextEncoder(),dec=new TextDecoder();
 function fail(message,status){const e=new Error(message);e.status=status;throw e;}
 function keyToken(){
@@ -27,11 +28,12 @@ function keyFromHash(){
 async function decryptBytes(buf){
  const bytes=buf instanceof ArrayBuffer?new Uint8Array(buf):buf;
  if(bytes.length<12+16)fail('A saved file is incomplete.');
- const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12));
- return new Uint8Array(plain);
+ await new Promise(r=>setTimeout(r,0));
+ try{return gcm(rawKey,bytes.subarray(0,12)).decrypt(bytes.subarray(12));}
+ catch{fail('This private link does not open these files.');}
 }
 async function boot(){
- key=await crypto.subtle.importKey('raw',keyFromHash(),'AES-GCM',false,['decrypt']);
+ rawKey=keyFromHash();
  const res=await fetch('vault.enc',{cache:'no-store'});
  if(!res.ok)fail('The editor safe could not be opened.');
  vault=JSON.parse(dec.decode(await decryptBytes(await res.arrayBuffer())));
