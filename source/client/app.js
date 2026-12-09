@@ -50,6 +50,7 @@ async function draw(){
  if(!cache.has(page))cache.set(page,groups(doc,page));paint();$('pageNumber').value=page+1;$('prev').disabled=page===0;$('next').disabled=page===doc.countPages()-1;
 }
 function position(el,rect){el.style.left=rect[0]*scale+'px';el.style.top=rect[1]*scale+'px';el.style.width=(rect[2]-rect[0])*scale+'px';el.style.height=(rect[3]-rect[1])*scale+'px';}
+let copyEditTimer;
 function paint(){
  const layer=$('textLayer');layer.replaceChildren();
  for(const e of edits.filter(e=>e.page===page)){
@@ -57,7 +58,7 @@ function paint(){
   const text=document.createElement('div');text.className='newText';const ls=layout(e);const rect=[...e.rect];rect[3]=Math.max(rect[3],rect[1]+ls.length*(e.lineHeight||e.size*1.45));position(text,rect);text.style.fontFamily=e.font||'LM';text.style.fontSize=e.size*scale+'px';text.style.lineHeight=(e.lineHeight||e.size*1.45)*scale+'px';text.textContent=ls.join('\n');layer.append(text);
  }
  const all=[...(cache.get(page)||[]),...edits.filter(e=>e.page===page&&e.id.startsWith('new-'))];
- for(const base of all){const e=edits.find(x=>x.id===base.id)||base;const hit=document.createElement('button');hit.className='textHit'+(selection?.id===e.id?' selected':'');hit.setAttribute('aria-label','Edit: '+e.text.slice(0,90));hit.dataset.editId=e.id;let rect=[...e.rect];rect[3]=Math.max(rect[3],rect[1]+e.size*1.15);position(hit,rect);hit.addEventListener('click',ev=>{ev.stopPropagation();if(mode==='add')return;begin(e)});layer.append(hit);}
+ for(const base of all){const e=edits.find(x=>x.id===base.id)||base;const hit=document.createElement('div');hit.className='textHit'+(selection?.id===e.id?' selected':'');hit.dataset.editId=e.id;let rect=[...e.rect];rect[3]=Math.max(rect[3],rect[1]+e.size*1.15);position(hit,rect);hit.textContent=e.text+'\n';hit.style.fontFamily=e.font||'LM';hit.style.fontSize=e.size*scale+'px';hit.style.lineHeight=((rect[3]-rect[1])*scale)+'px';hit.addEventListener('pointerdown',ev=>{hit._down=true;hit._x=ev.clientX;hit._y=ev.clientY;hit._sel=window.getSelection().toString();});hit.addEventListener('dblclick',()=>clearTimeout(copyEditTimer));hit.addEventListener('click',ev=>{ev.stopPropagation();if(mode==='add')return;const moved=hit._down&&Math.hypot(ev.clientX-hit._x,ev.clientY-hit._y)>5;const before=hit._sel||'';hit._down=false;if(moved)return;clearTimeout(copyEditTimer);copyEditTimer=setTimeout(()=>{const now=window.getSelection().toString();if(now&&now!==before)return;begin(e);},300);});layer.append(hit);const target=(rect[2]-rect[0])*scale;if(hit.scrollWidth>target+1){hit.style.transformOrigin='left top';hit.style.transform=`scaleX(${target/hit.scrollWidth})`;}}
 }
 function begin(e){
  finish();snapshot();selection={...clone(e),before:clone(edits)};if(window.innerWidth<700&&scale<1.2){manualScale=1.35;draw().then(showEditor);}else showEditor();
