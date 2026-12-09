@@ -23,6 +23,6 @@ for(const name of names){
 }
 const vault={scriptUrl,secret};
 await fs.writeFile(path.join(root,'vault.enc'),encrypt(Buffer.from(JSON.stringify(vault))));
-const link='https://anagnus.github.io/jk-thesis-editor/#k='+key.toString('base64url');
+const link='https://anagnus.github.io/jk-thesis-editor/?k='+key.toString('base64url');
 await fs.writeFile('/home/fresh/Desktop/thesis-editor-link.txt',link+'\n',{mode:0o600});
 console.log('LINK_WRITTEN');

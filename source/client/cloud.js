@@ -1,10 +1,24 @@
 let vault,key;
 const enc=new TextEncoder(),dec=new TextDecoder();
 function fail(message,status){const e=new Error(message);e.status=status;throw e;}
+function keyToken(){
+ const hash=(location.hash||'').match(/(?:^#|[&#])k=([A-Za-z0-9_-]+)/);
+ const query=new URLSearchParams(location.search).get('k')||'';
+ let stored='';
+ try{stored=localStorage.getItem('thesis-link-key')||'';}catch{}
+ const token=(hash&&hash[1])||query||stored;
+ if(!/^[A-Za-z0-9_-]{20,128}$/.test(token))fail('The phone opened this page without its key. Use the private link again.');
+ try{localStorage.setItem('thesis-link-key',token);}catch{}
+ if(!hash){
+  const params=new URLSearchParams(location.search);
+  params.delete('k');
+  const qs=params.toString();
+  history.replaceState(null,'',location.pathname+(qs?'?'+qs:'')+'#k='+token);
+ }
+ return token;
+}
 function keyFromHash(){
- const m=(location.hash||'').match(/(?:^#|[&#])k=([A-Za-z0-9_-]+)/);
- if(!m)fail('This page opens only from its private link.');
- const b64=m[1].replace(/-/g,'+').replace(/_/g,'/');
+ const b64=keyToken().replace(/-/g,'+').replace(/_/g,'/');
  const pad=b64.length%4===0?'':'='.repeat(4-b64.length%4);
  const bin=atob(b64+pad);const raw=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)raw[i]=bin.charCodeAt(i);
  if(raw.length!==32)fail('This private link is incomplete.');
