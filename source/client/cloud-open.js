@@ -39,7 +39,7 @@ async function boot(){
  if(!codeValue)fail('Enter the 12-digit code.');
  if(!SCRIPT_URL.startsWith('https://script.google.com/macros/s/'))fail('Cloud saving is not set up yet.');
 }
-const PDF_REV='1';
+const PDF_REV='2';
 function idb(){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open('thesis-pdf-v1',1);
